@@ -136,7 +136,7 @@ fn a_session_started_in_one_ccview_survives_quitting_and_is_picked_up_by_the_nex
     let fx = fixture("outlive");
     let first = start(&fx);
     wait_for(&first, "No sessions.");
-    first.write(b"n").unwrap();
+    first.write(b"n1").unwrap();
     wait_for(&first, "FAKE-PID");
     let pid = fake_pid(&first);
     first.write(b"hello\r").unwrap();
@@ -189,7 +189,7 @@ fn ctrl_c_on_the_list_quits_at_once_even_with_a_running_session() {
     let fx = fixture("ctrlc");
     let app = start(&fx);
     wait_for(&app, "No sessions.");
-    app.write(b"n").unwrap();
+    app.write(b"n1").unwrap();
     wait_for(&app, "FAKE-PID");
     let pid = fake_pid(&app);
     app.write(PREFIX).unwrap();
@@ -204,7 +204,7 @@ fn detaching_keeps_the_session_running() {
     let fx = fixture("detach");
     let app = start(&fx);
     wait_for(&app, "No sessions.");
-    app.write(b"n").unwrap();
+    app.write(b"n1").unwrap();
     wait_for(&app, "FAKE-PID");
     let pid = fake_pid(&app);
     app.write(PREFIX).unwrap();

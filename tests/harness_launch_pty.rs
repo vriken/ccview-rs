@@ -78,7 +78,7 @@ fn fixture(name: &str) -> Fixture {
     for fake in ["fake-codex", "fake-opencode"] {
         executable(
             &bin.join(fake),
-            "#!/bin/sh\necho \"ARGV[$*] PWD[$(pwd -P)]\" >> \"$HOME/launch.log\"\nexec sleep 30\n",
+            "#!/bin/sh\necho \"BIN[$(basename \"$0\")] ARGV[$*] PWD[$(pwd -P)]\" >> \"$HOME/launch.log\"\nexec sleep 30\n",
         );
     }
     let open_capture = home.join("open-capture.command");
@@ -143,21 +143,27 @@ fn start(fixture: &Fixture) -> PtyHost {
     host
 }
 
-fn embedded_argv(fixture: &Fixture, row_down: bool, key: u8, expected: &str, cwd: &Path) {
+fn embedded_argv(
+    fixture: &Fixture,
+    row_down: bool,
+    keys: &[u8],
+    (binary, expected): (&str, &str),
+    cwd: &Path,
+) {
     let log = fixture.home.join("launch.log");
     let _ = fs::remove_file(&log);
     let host = start(fixture);
     if row_down {
         host.write(b"j").unwrap();
     }
-    host.write(&[key]).unwrap();
+    host.write(keys).unwrap();
     let started = Instant::now();
-    let wanted = format!("ARGV[{expected}] PWD[{}]\n", cwd.display());
+    let wanted = format!("BIN[{binary}] ARGV[{expected}] PWD[{}]\n", cwd.display());
     while fs::read_to_string(&log).unwrap_or_default() != wanted {
         assert!(
             started.elapsed() < TIMEOUT,
-            "key {} wanted {wanted:?} got {:?}",
-            key as char,
+            "keys {} wanted {wanted:?} got {:?}",
+            String::from_utf8_lossy(keys),
             fs::read_to_string(&log)
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -171,31 +177,32 @@ fn every_launch_key_runs_the_selected_harness_binary_with_the_documented_argv_in
     let fx = fixture("keys");
     let cases = [
         (
-            "opencode",
+            "fake-opencode",
             false,
             &fx.opencode_cwd,
             [
-                (b'r', format!("--session {OPENCODE_ID}")),
-                (b'f', format!("--session {OPENCODE_ID} --fork")),
-                (b'n', String::new()),
-                (b'c', "--continue".to_owned()),
+                (&b"r"[..], None, format!("--session {OPENCODE_ID}")),
+                (b"f", None, format!("--session {OPENCODE_ID} --fork")),
+                (b"n2", Some("fake-codex"), String::new()),
+                (b"c", None, "--continue".to_owned()),
             ],
         ),
         (
-            "codex",
+            "fake-codex",
             true,
             &fx.codex_cwd,
             [
-                (b'r', format!("resume {CODEX_ID}")),
-                (b'f', format!("fork {CODEX_ID}")),
-                (b'n', String::new()),
-                (b'c', "resume --last".to_owned()),
+                (&b"r"[..], None, format!("resume {CODEX_ID}")),
+                (b"f", None, format!("fork {CODEX_ID}")),
+                (b"n3", Some("fake-opencode"), String::new()),
+                (b"c", None, "resume --last".to_owned()),
             ],
         ),
     ];
-    for (_, row_down, cwd, keys) in &cases {
-        for (key, argv) in keys {
-            embedded_argv(&fx, *row_down, *key, argv, cwd);
+    for (row_binary, row_down, cwd, keys) in &cases {
+        for (key, picked, argv) in keys {
+            let binary = picked.unwrap_or(row_binary);
+            embedded_argv(&fx, *row_down, key, (binary, argv), cwd);
         }
     }
     fs::remove_dir_all(&fx.home).unwrap();
@@ -207,7 +214,7 @@ fn o_and_capital_o_hand_the_selected_harness_command_to_the_external_terminal() 
     let cases = [
         (
             false,
-            b'o',
+            &b"o"[..],
             format!(
                 "exec '{}/bin/fake-opencode' '--session' '{OPENCODE_ID}'",
                 fx.home.display()
@@ -216,13 +223,13 @@ fn o_and_capital_o_hand_the_selected_harness_command_to_the_external_terminal() 
         ),
         (
             false,
-            b'O',
+            &b"O3"[..],
             format!("exec '{}/bin/fake-opencode'\n", fx.home.display()),
             &fx.opencode_cwd,
         ),
         (
             true,
-            b'o',
+            &b"o"[..],
             format!(
                 "exec '{}/bin/fake-codex' 'resume' '{CODEX_ID}'",
                 fx.home.display()
@@ -231,7 +238,7 @@ fn o_and_capital_o_hand_the_selected_harness_command_to_the_external_terminal() 
         ),
         (
             true,
-            b'O',
+            &b"O2"[..],
             format!("exec '{}/bin/fake-codex'\n", fx.home.display()),
             &fx.codex_cwd,
         ),
@@ -242,14 +249,14 @@ fn o_and_capital_o_hand_the_selected_harness_command_to_the_external_terminal() 
         if row_down {
             host.write(b"j").unwrap();
         }
-        host.write(&[key]).unwrap();
+        host.write(key).unwrap();
         let started = Instant::now();
         while !fs::read_to_string(&fx.open_capture).is_ok_and(|script| script.contains(&exec_line))
         {
             assert!(
                 started.elapsed() < TIMEOUT,
                 "open was never called for {}",
-                key as char
+                String::from_utf8_lossy(key)
             );
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -261,7 +268,7 @@ fn o_and_capital_o_hand_the_selected_harness_command_to_the_external_terminal() 
         assert!(
             script.contains(&exec_line),
             "key {} row_down {row_down}: {script}",
-            key as char
+            String::from_utf8_lossy(key)
         );
         host.kill();
     }

@@ -385,7 +385,7 @@ fn a_session_started_in_ccview_comes_back_after_the_host_is_terminated_and_resto
     )
     .unwrap();
     wait_for(&app, "No sessions.");
-    app.write(b"n").unwrap();
+    app.write(b"n1").unwrap();
     wait_until("the new session to get its id", || {
         fx.state_ids().iter().any(|id| id.starts_with("sess-"))
     });

@@ -30,7 +30,14 @@ pub(crate) struct PendingLaunch {
 
 impl App {
     pub(in crate::tui) fn request_launch(&mut self, kind: LaunchKind, target: Target) {
-        let harness = self.selected_harness_id();
+        if kind == LaunchKind::New {
+            self.confirm = Some(Confirm::NewHarness(target));
+            return;
+        }
+        self.request_launch_with(kind, target, self.selected_harness_id());
+    }
+
+    fn request_launch_with(&mut self, kind: LaunchKind, target: Target, harness: HarnessId) {
         if !self.harness_for(harness).supports(kind) {
             self.notice = Some(format!(
                 "{} cannot do that",
@@ -248,6 +255,12 @@ impl App {
     }
 
     pub(in crate::tui) fn answer_confirm(&mut self, confirm: Confirm, key: KeyEvent) -> bool {
+        if let Confirm::NewHarness(target) = confirm {
+            if let Some(harness) = picked_harness(key.code) {
+                self.request_launch_with(LaunchKind::New, target, harness);
+            }
+            return true;
+        }
         let accepted = matches!(key.code, KeyCode::Char('y' | 'Y'));
         if !accepted {
             return true;
@@ -256,6 +269,7 @@ impl App {
             Confirm::Duplicate(pending) => self.launch(pending),
             Confirm::Stop(pending) => self.stop_and_dismiss(pending),
             Confirm::Restart(pending) => self.begin_session_restart(pending),
+            Confirm::NewHarness(_) => {}
         }
         true
     }
@@ -264,6 +278,7 @@ impl App {
         match confirm {
             Confirm::Stop(pending) => format!("stop {}? y/n", pending.title),
             Confirm::Restart(pending) => format!("restart {}? y/n", short_text(&pending.title)),
+            Confirm::NewHarness(_) => "new session: 1 claude · 2 codex · 3 opencode".to_owned(),
             Confirm::Duplicate(pending) => {
                 let harness = pending.harness.as_str();
                 match pending.launch {
@@ -272,6 +287,15 @@ impl App {
                 }
             }
         }
+    }
+}
+
+fn picked_harness(code: KeyCode) -> Option<HarnessId> {
+    match code {
+        KeyCode::Char('1') | KeyCode::Enter => Some(HarnessId::Claude),
+        KeyCode::Char('2') => Some(HarnessId::Codex),
+        KeyCode::Char('3') => Some(HarnessId::OpenCode),
+        _ => None,
     }
 }
 

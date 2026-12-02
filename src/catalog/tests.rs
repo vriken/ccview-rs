@@ -519,6 +519,8 @@ fn codex_rescans_resend_only_changed_rollouts_or_all_when_names_change() {
         fs::write(
             day.join(format!("rollout-2026-01-01T10-00-00-{id}.jsonl")),
             format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"/work/app"}}}}"#)
+                + "\n"
+                + r#"{"timestamp":"2026-01-01T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"go"}]}}"#
                 + "\n",
         )
         .unwrap();
@@ -545,7 +547,10 @@ fn codex_rescans_resend_only_changed_rollouts_or_all_when_names_change() {
     assert_eq!(sent(&receiver), 0);
     fs::write(
         day.join("rollout-2026-01-01T10-00-00-s1.jsonl"),
-        r#"{"type":"session_meta","payload":{"id":"s1","cwd":"/work/other"}}"#.to_owned() + "\n",
+        r#"{"type":"session_meta","payload":{"id":"s1","cwd":"/work/other"}}"#.to_owned()
+            + "\n"
+            + r#"{"timestamp":"2026-01-01T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"go"}]}}"#
+            + "\n",
     )
     .unwrap();
     assert!(scan_codex(&mut scanner, &feed, &home, &mut watch));
@@ -811,7 +816,7 @@ fn codex_orders_by_its_last_user_message_not_by_file_mtime() {
             .filter_map(|f| scanner.scan_codex(f, &HashMap::new()))
             .collect(),
     );
-    assert_eq!(order_of(&catalog), ["silent", "wrote", "touched"]);
+    assert_eq!(order_of(&catalog), ["wrote", "touched"]);
     fs::remove_dir_all(home).unwrap();
 }
 
@@ -847,7 +852,9 @@ fn a_codex_exec_run_is_never_listed() {
             day.join(format!("rollout-2026-01-01T10-00-00-{id}.jsonl")),
             format!(
                 r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"/work/app","source":{source}}}}}"#
-            ) + "\n",
+            ) + "\n"
+                + r#"{"timestamp":"2026-01-01T10:00:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"go"}]}}"#
+                + "\n",
         )
         .unwrap();
     }

@@ -237,7 +237,8 @@ fn codex_entry(
     meta: &FileMeta,
     thread_names: &HashMap<String, String>,
 ) -> Option<SessionEntry> {
-    if meta.headless {
+    let empty = meta.first_prompt.is_none() && meta.last_message_ms.is_none();
+    if meta.headless || empty {
         return None;
     }
     let head = RolloutHead {

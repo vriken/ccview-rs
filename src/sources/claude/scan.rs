@@ -32,12 +32,12 @@ const FNV_PRIME: u64 = 0x100000001b3;
 const SHORT_ID_CHARS: usize = 8;
 const USER_TYPE_MARKER: &[u8] = br#""type":"user""#;
 const ASSISTANT_TYPE_MARKER: &[u8] = br#""type":"assistant""#;
+const TEXT_BLOCK_MARKER: &[u8] = br#""type":"text""#;
 const TOOL_RESULT_MARKER: &[u8] = b"\"tool_result\"";
 const SIDECHAIN_MARKER: &[u8] = br#""isSidechain":true"#;
 const ENTRYPOINT_MARKER: &[u8] = br#""entrypoint":""#;
 const HEADLESS_ENTRYPOINT: &str = "sdk-cli";
 const RECENT_USER_LINES: usize = 8;
-const RECENT_ASSISTANT_LINES: usize = 8;
 const IGNORED_PROMPT_PREFIXES: [&str; 3] = ["<", "[Request interrupted", "Caveat:"];
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -231,7 +231,7 @@ pub(crate) fn extend_record(path: &Path, record: &mut FileRecord) -> u64 {
     let mut line = Vec::new();
     let mut bytes_read = 0u64;
     let mut recent_user_lines: VecDeque<Vec<u8>> = VecDeque::new();
-    let mut recent_assistant_lines: VecDeque<Vec<u8>> = VecDeque::new();
+    let mut last_reply_line: Option<Vec<u8>> = None;
     loop {
         line.clear();
         match reader.read_until(b'\n', &mut line) {
@@ -271,18 +271,13 @@ pub(crate) fn extend_record(path: &Path, record: &mut FileRecord) -> u64 {
             }
             recent_user_lines.push_back(line.clone());
         } else if contains_bytes(&line, ASSISTANT_TYPE_MARKER)
+            && contains_bytes(&line, TEXT_BLOCK_MARKER)
             && !contains_bytes(&line, SIDECHAIN_MARKER)
         {
-            if recent_assistant_lines.len() == RECENT_ASSISTANT_LINES {
-                recent_assistant_lines.pop_front();
-            }
-            recent_assistant_lines.push_back(line.clone());
+            last_reply_line = Some(line.clone());
         }
     }
-    let latest_reply_ms = recent_assistant_lines
-        .into_iter()
-        .rev()
-        .find_map(|assistant_line| reply_sent_at_ms(&assistant_line));
+    let latest_reply_ms = last_reply_line.and_then(|reply_line| reply_sent_at_ms(&reply_line));
     let latest_turn = recent_user_lines.into_iter().rev().find_map(|user_line| {
         String::from_utf8(user_line)
             .ok()

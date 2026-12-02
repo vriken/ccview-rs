@@ -60,6 +60,7 @@ pub(in crate::tui) enum Confirm {
     Duplicate(PendingLaunch),
     Stop(flags::stop::PendingStop),
     Restart(lifecycle::restart::PendingRestart),
+    NewHarness(lifecycle::launch::Target),
 }
 
 pub(crate) struct App {

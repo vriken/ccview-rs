@@ -138,6 +138,7 @@ fn the_first_esc_clears_the_highlight_and_gives_n_back_to_new_session() {
     assert!(app.search.is_some());
 
     type_char(app, 'n');
+    type_char(app, '1');
     assert_eq!(app.sessions.all().len(), 1);
     finish(fixture);
 }

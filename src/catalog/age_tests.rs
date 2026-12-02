@@ -172,7 +172,10 @@ fn codex_rollouts_follow_the_same_rule_and_the_id_comes_from_the_file_name() {
             &home.path(&format!(
                 "sessions/2026/01/01/rollout-2026-01-01T10-00-00-{id}.jsonl"
             )),
-            &format!(r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"/w/app"}}}}"#),
+            &format!(
+                r#"{{"type":"session_meta","payload":{{"id":"{id}","cwd":"/w/app"}}}}
+{{"timestamp":"2026-01-01T10:00:00Z","type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"go"}}]}}}}"#
+            ),
             age,
         );
     };
