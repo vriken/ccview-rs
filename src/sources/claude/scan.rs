@@ -31,11 +31,13 @@ const FNV_OFFSET: u64 = 0xcbf29ce484222325;
 const FNV_PRIME: u64 = 0x100000001b3;
 const SHORT_ID_CHARS: usize = 8;
 const USER_TYPE_MARKER: &[u8] = br#""type":"user""#;
+const ASSISTANT_TYPE_MARKER: &[u8] = br#""type":"assistant""#;
 const TOOL_RESULT_MARKER: &[u8] = b"\"tool_result\"";
 const SIDECHAIN_MARKER: &[u8] = br#""isSidechain":true"#;
 const ENTRYPOINT_MARKER: &[u8] = br#""entrypoint":""#;
 const HEADLESS_ENTRYPOINT: &str = "sdk-cli";
 const RECENT_USER_LINES: usize = 8;
+const RECENT_ASSISTANT_LINES: usize = 8;
 const IGNORED_PROMPT_PREFIXES: [&str; 3] = ["<", "[Request interrupted", "Caveat:"];
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +65,8 @@ pub(crate) struct FileMeta {
     pub(crate) session_id: Option<String>,
     #[serde(default)]
     pub(crate) last_user_message_ms: Option<u64>,
+    #[serde(default)]
+    pub(crate) last_message_ms: Option<u64>,
     #[serde(default)]
     pub(crate) asks_user: bool,
     #[serde(default)]
@@ -155,6 +159,10 @@ pub(crate) fn entry_from(file: &SessionFile, meta: FileMeta) -> SessionEntry {
         title_source,
         last_prompt: meta.last_prompt.clone(),
         last_used: meta
+            .last_message_ms
+            .or(meta.last_user_message_ms)
+            .map_or(file.modified, |ms| UNIX_EPOCH + Duration::from_millis(ms)),
+        last_prompted: meta
             .last_user_message_ms
             .map_or(file.modified, |ms| UNIX_EPOCH + Duration::from_millis(ms)),
         asks_user: meta.asks_user,
@@ -223,6 +231,7 @@ pub(crate) fn extend_record(path: &Path, record: &mut FileRecord) -> u64 {
     let mut line = Vec::new();
     let mut bytes_read = 0u64;
     let mut recent_user_lines: VecDeque<Vec<u8>> = VecDeque::new();
+    let mut recent_assistant_lines: VecDeque<Vec<u8>> = VecDeque::new();
     loop {
         line.clear();
         match reader.read_until(b'\n', &mut line) {
@@ -261,8 +270,19 @@ pub(crate) fn extend_record(path: &Path, record: &mut FileRecord) -> u64 {
                 recent_user_lines.pop_front();
             }
             recent_user_lines.push_back(line.clone());
+        } else if contains_bytes(&line, ASSISTANT_TYPE_MARKER)
+            && !contains_bytes(&line, SIDECHAIN_MARKER)
+        {
+            if recent_assistant_lines.len() == RECENT_ASSISTANT_LINES {
+                recent_assistant_lines.pop_front();
+            }
+            recent_assistant_lines.push_back(line.clone());
         }
     }
+    let latest_reply_ms = recent_assistant_lines
+        .into_iter()
+        .rev()
+        .find_map(|assistant_line| reply_sent_at_ms(&assistant_line));
     let latest_turn = recent_user_lines.into_iter().rev().find_map(|user_line| {
         String::from_utf8(user_line)
             .ok()
@@ -272,6 +292,14 @@ pub(crate) fn extend_record(path: &Path, record: &mut FileRecord) -> u64 {
         record.meta.last_prompt = Some(turn.prompt);
         record.meta.last_user_message_ms = turn.sent_at_ms.or(record.meta.last_user_message_ms);
     }
+    record.meta.last_message_ms = [
+        record.meta.last_message_ms,
+        record.meta.last_user_message_ms,
+        latest_reply_ms,
+    ]
+    .into_iter()
+    .flatten()
+    .max();
     let (tail_len, tail_hash) = tail_window(path, record.scanned_bytes).unwrap_or_default();
     record.tail_len = tail_len;
     record.tail_hash = tail_hash;
@@ -317,6 +345,20 @@ pub(crate) fn genuine_turn(line: &str) -> Option<GenuineTurn> {
         prompt: single_line(&text, PROMPT_MAX_CHARS),
         sent_at_ms: message.timestamp.as_deref().and_then(millis_from_rfc3339),
     })
+}
+
+fn reply_sent_at_ms(line: &[u8]) -> Option<u64> {
+    let message = transcript::parse_line(std::str::from_utf8(line).ok()?).ok()??;
+    let writes_text = message.role == Role::Assistant
+        && message
+            .blocks
+            .iter()
+            .any(|block| matches!(block, Block::Text(text) if !text.trim().is_empty()));
+    message
+        .timestamp
+        .as_deref()
+        .and_then(millis_from_rfc3339)
+        .filter(|_| writes_text)
 }
 
 pub(crate) fn is_genuine_prompt(text: &str) -> bool {

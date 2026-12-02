@@ -67,7 +67,7 @@ impl OnHoldSessions {
         }
         let before = self.holds.len();
         for entry in entries {
-            let last_used_ms = epoch_ms(entry.last_used);
+            let last_used_ms = epoch_ms(entry.last_prompted);
             for id in std::iter::once(&entry.session_id).chain(&entry.copies) {
                 if self
                     .holds
@@ -120,7 +120,7 @@ mod tests {
         SessionEntry {
             session_id: id.to_owned(),
             copies: copies.iter().map(|id| (*id).to_owned()).collect(),
-            last_used: UNIX_EPOCH + Duration::from_millis(last_used_ms),
+            last_prompted: UNIX_EPOCH + Duration::from_millis(last_used_ms),
             ..SessionEntry::stub()
         }
     }

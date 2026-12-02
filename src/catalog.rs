@@ -234,7 +234,7 @@ impl Catalog {
                     .filter(|counts| {
                         counts
                             .modified
-                            .is_some_and(|edited| edited > entry.last_used)
+                            .is_some_and(|edited| edited > entry.last_prompted)
                     })
                     .map(|counts| counts.owed)
                     .max()

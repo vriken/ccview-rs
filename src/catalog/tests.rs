@@ -372,6 +372,7 @@ fn source_entry(harness: HarnessId, id: &str, modified_secs: u64) -> SessionEntr
         title: id.to_owned(),
         title_source: TitleSource::Prompt,
         last_used: UNIX_EPOCH + Duration::from_secs(modified_secs),
+        last_prompted: UNIX_EPOCH + Duration::from_secs(modified_secs),
         handle,
     }
     .into()
@@ -700,6 +701,57 @@ fn appending_a_user_message_lifts_the_session_to_the_top_on_the_next_rescan() {
             .collect(),
     );
     assert_eq!(order_of(&catalog), ["a", "b"]);
+}
+
+#[test]
+fn an_agent_reply_lifts_the_session_to_the_top_but_a_tool_call_alone_does_not() {
+    let reply = |text: &str, at: &str| {
+        format!(
+            r#"{{"type":"assistant","timestamp":"{at}","message":{{"role":"assistant","content":[{{"type":"text","text":"{text}"}}]}}}}"#
+        )
+    };
+    let tool_call = |at: &str| {
+        format!(
+            r#"{{"type":"assistant","timestamp":"{at}","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"t1","name":"Bash","input":{{}}}}]}}}}"#
+        )
+    };
+    let projects = Projects::new();
+    projects.append(
+        "a",
+        &format!("{}\n", user_line("hi", "2026-11-10T09:00:00Z")),
+    );
+    projects.append(
+        "b",
+        &format!("{}\n", user_line("hi", "2026-11-10T10:00:00Z")),
+    );
+    let mut scanner = Scanner::default();
+    let mut catalog = catalog_of(&projects, &mut scanner);
+    let rescan = |catalog: &mut Catalog, scanner: &mut Scanner| {
+        catalog.merge(
+            projects
+                .files()
+                .iter()
+                .filter_map(|f| scanner.scan(f))
+                .collect(),
+        );
+    };
+
+    projects.append("a", &format!("{}\n", tool_call("2026-11-10T11:00:00Z")));
+    rescan(&mut catalog, &mut scanner);
+    assert_eq!(order_of(&catalog), ["b", "a"]);
+
+    projects.append("a", &format!("{}\n", reply("done", "2026-11-10T12:00:00Z")));
+    rescan(&mut catalog, &mut scanner);
+    assert_eq!(order_of(&catalog), ["a", "b"]);
+    let a = catalog
+        .entries()
+        .iter()
+        .find(|entry| entry.session_id == "a")
+        .unwrap();
+    assert_eq!(
+        a.last_prompted,
+        UNIX_EPOCH + Duration::from_secs(1_794_301_200)
+    );
 }
 
 #[test]

@@ -166,6 +166,7 @@ pub(crate) struct RolloutHead {
     pub(crate) cwd: String,
     pub(crate) first_prompt: Option<String>,
     pub(crate) last_user_message_ms: Option<u64>,
+    pub(crate) last_message_ms: Option<u64>,
     pub(crate) headless: bool,
 }
 
@@ -198,7 +199,9 @@ pub(crate) fn read_rollout_head(path: &Path) -> Option<RolloutHead> {
         headless: session_source(payload)
             .is_some_and(|source| HEADLESS_SOURCES.contains(&source.as_str())),
         first_prompt: first_prompt(lines),
-        last_user_message_ms: last_user_message_ms(path),
+        last_user_message_ms: last_message_ms(path, Role::User),
+        last_message_ms: last_message_ms(path, Role::Assistant)
+            .max(last_message_ms(path, Role::User)),
     })
 }
 
@@ -210,7 +213,7 @@ fn session_source(payload: &Value) -> Option<String> {
     }
 }
 
-fn last_user_message_ms(path: &Path) -> Option<u64> {
+fn last_message_ms(path: &Path, role: Role) -> Option<u64> {
     let mut file = File::open(path).ok()?;
     let length = file.metadata().ok()?.len();
     let start = length.saturating_sub(LAST_USER_MESSAGE_TAIL_BYTES);
@@ -228,7 +231,7 @@ fn last_user_message_ms(path: &Path) -> Option<u64> {
     complete_lines.lines().rev().find_map(|line| {
         let messages = parse_rollout_line(line).ok()?;
         messages.into_iter().find_map(|message| {
-            let is_prompt = message.role == Role::User
+            let is_prompt = message.role == role
                 && !message.is_meta
                 && message
                     .blocks
@@ -261,6 +264,10 @@ pub(crate) fn entry_from_head(
         title,
         title_source,
         last_used: head
+            .last_message_ms
+            .or(head.last_user_message_ms)
+            .map_or(modified, |ms| UNIX_EPOCH + Duration::from_millis(ms)),
+        last_prompted: head
             .last_user_message_ms
             .map_or(modified, |ms| UNIX_EPOCH + Duration::from_millis(ms)),
         handle: TranscriptHandle::Rollout(path),

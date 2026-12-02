@@ -24,6 +24,7 @@ pub(crate) struct SourceEntry {
     pub(crate) title: String,
     pub(crate) title_source: TitleSource,
     pub(crate) last_used: SystemTime,
+    pub(crate) last_prompted: SystemTime,
     pub(crate) handle: TranscriptHandle,
 }
 

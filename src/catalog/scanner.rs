@@ -207,6 +207,7 @@ impl From<SourceEntry> for SessionEntry {
             title_source: entry.title_source,
             last_prompt: None,
             last_used: entry.last_used,
+            last_prompted: entry.last_prompted,
             asks_user: false,
             pending_work: Default::default(),
             owed: 0,
@@ -225,6 +226,7 @@ fn codex_meta(head: RolloutHead) -> FileMeta {
         cwd: Some(head.cwd),
         first_prompt: head.first_prompt,
         last_user_message_ms: head.last_user_message_ms,
+        last_message_ms: head.last_message_ms,
         headless: head.headless,
         ..FileMeta::default()
     }
@@ -243,6 +245,7 @@ fn codex_entry(
         cwd: meta.cwd.clone().unwrap_or_default(),
         first_prompt: meta.first_prompt.clone(),
         last_user_message_ms: meta.last_user_message_ms,
+        last_message_ms: meta.last_message_ms,
         headless: meta.headless,
     };
     let source = codex::entry_from_head(file.path.clone(), file.modified, head, thread_names);

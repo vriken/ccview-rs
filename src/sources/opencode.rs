@@ -59,18 +59,28 @@ pub(crate) fn list_sessions_within(
                 COALESCE((SELECT MAX(time_created) FROM message
                           WHERE message.session_id = session.id
                             AND json_extract(message.data, '$.role') = 'user'),
+                         time_updated),
+                COALESCE((SELECT MAX(time_created) FROM message
+                          WHERE message.session_id = session.id
+                            AND json_extract(message.data, '$.role') IN ('user', 'assistant')),
                          time_updated)
          FROM session
          WHERE parent_id IS NULL AND time_archived IS NULL{age_clause}
-         ORDER BY 4 DESC"
+         ORDER BY 5 DESC"
     ))?;
-    let rows: Vec<(String, String, String, i64)> = statement
+    let rows: Vec<(String, String, String, i64, i64)> = statement
         .query_map(params_from_iter(age_params), |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
         })?
         .collect::<Result<_, _>>()?;
     let mut entries = Vec::with_capacity(rows.len());
-    for (session_id, cwd, title, last_user_message) in rows {
+    for (session_id, cwd, title, last_user_message, last_message) in rows {
         let (title, title_source) = if is_real_title(&title) {
             (title, TitleSource::Agent)
         } else {
@@ -89,7 +99,8 @@ pub(crate) fn list_sessions_within(
             cwd,
             title,
             title_source,
-            last_used: UNIX_EPOCH + Duration::from_millis(last_user_message.max(0) as u64),
+            last_used: UNIX_EPOCH + Duration::from_millis(last_message.max(0) as u64),
+            last_prompted: UNIX_EPOCH + Duration::from_millis(last_user_message.max(0) as u64),
         });
     }
     Ok(entries)
@@ -580,7 +591,7 @@ mod tests {
     }
 
     #[test]
-    fn last_used_is_the_latest_user_message_else_the_session_update_time() {
+    fn last_used_is_the_latest_user_or_assistant_message_else_the_session_update_time() {
         let path = fixture("recency");
         Connection::open(&path)
             .unwrap()
@@ -589,16 +600,16 @@ mod tests {
                  INSERT INTO message VALUES ('m6','ses_b',900,900,'{\"role\":\"assistant\"}');",
             )
             .unwrap();
-        let used: HashMap<String, u64> = list_sessions_in(&path)
+        let millis = |time: std::time::SystemTime| {
+            time.duration_since(UNIX_EPOCH).unwrap().as_millis() as u64
+        };
+        let used: HashMap<String, (u64, u64)> = list_sessions_in(&path)
             .unwrap()
             .into_iter()
-            .map(|e| {
-                let millis = e.last_used.duration_since(UNIX_EPOCH).unwrap().as_millis();
-                (e.session_id, millis as u64)
-            })
+            .map(|e| (e.session_id, (millis(e.last_used), millis(e.last_prompted))))
             .collect();
-        assert_eq!(used["ses_b"], 500);
-        assert_eq!(used["ses_a"], 20);
+        assert_eq!(used["ses_b"], (900, 500));
+        assert_eq!(used["ses_a"], (20, 20));
         fs::remove_file(path).unwrap();
     }
 
