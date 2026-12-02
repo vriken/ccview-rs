@@ -709,15 +709,15 @@ fn appending_a_user_message_lifts_the_session_to_the_top_on_the_next_rescan() {
 }
 
 #[test]
-fn an_agent_reply_lifts_the_session_to_the_top_but_a_tool_call_alone_does_not() {
+fn the_agent_reply_that_ends_its_turn_lifts_the_session_but_a_mid_turn_note_does_not() {
     let reply = |text: &str, at: &str| {
         format!(
-            r#"{{"type":"assistant","timestamp":"{at}","message":{{"role":"assistant","content":[{{"type":"text","text":"{text}"}}]}}}}"#
+            r#"{{"type":"assistant","timestamp":"{at}","message":{{"role":"assistant","stop_reason":"end_turn","content":[{{"type":"text","text":"{text}"}}]}}}}"#
         )
     };
     let tool_call = |at: &str| {
         format!(
-            r#"{{"type":"assistant","timestamp":"{at}","message":{{"role":"assistant","content":[{{"type":"tool_use","id":"t1","name":"Bash","input":{{}}}}]}}}}"#
+            r#"{{"type":"assistant","timestamp":"{at}","message":{{"role":"assistant","stop_reason":"tool_use","content":[{{"type":"text","text":"checking"}},{{"type":"tool_use","id":"t1","name":"Bash","input":{{}}}}]}}}}"#
         )
     };
     let projects = Projects::new();

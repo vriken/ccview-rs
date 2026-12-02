@@ -33,6 +33,7 @@ const SHORT_ID_CHARS: usize = 8;
 const USER_TYPE_MARKER: &[u8] = br#""type":"user""#;
 const ASSISTANT_TYPE_MARKER: &[u8] = br#""type":"assistant""#;
 const TEXT_BLOCK_MARKER: &[u8] = br#""type":"text""#;
+const END_TURN_MARKER: &[u8] = br#""stop_reason":"end_turn""#;
 const TOOL_RESULT_MARKER: &[u8] = b"\"tool_result\"";
 const SIDECHAIN_MARKER: &[u8] = br#""isSidechain":true"#;
 const ENTRYPOINT_MARKER: &[u8] = br#""entrypoint":""#;
@@ -272,6 +273,7 @@ pub(crate) fn extend_record(path: &Path, record: &mut FileRecord) -> u64 {
             recent_user_lines.push_back(line.clone());
         } else if contains_bytes(&line, ASSISTANT_TYPE_MARKER)
             && contains_bytes(&line, TEXT_BLOCK_MARKER)
+            && contains_bytes(&line, END_TURN_MARKER)
             && !contains_bytes(&line, SIDECHAIN_MARKER)
         {
             last_reply_line = Some(line.clone());
