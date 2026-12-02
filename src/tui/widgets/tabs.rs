@@ -168,7 +168,7 @@ pub(crate) fn session_indices(
             !entry_is_active(entry, activity, dismissed),
             manual_position
                 .get(entry.session_id.as_str())
-                .map_or(0, |position| position + 1),
+                .map_or(usize::MAX, |&position| position),
             attention,
         )
     });

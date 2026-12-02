@@ -58,9 +58,7 @@ impl App {
         else {
             return;
         };
-        let mut ids = self.visible_ids();
-        ids.swap(from, to);
-        self.save_order(ids);
+        self.place(from, to);
     }
 
     pub(in crate::tui) fn reset_order(&mut self) {
@@ -144,31 +142,48 @@ impl App {
         if drag.slot == from || drag.slot == from + 1 {
             return true;
         }
-        let mut ids = self.visible_ids();
-        let id = ids.remove(from);
         let target = if drag.slot > from {
             drag.slot - 1
         } else {
             drag.slot
         };
-        ids.insert(target, id);
-        self.save_order(ids);
+        self.place(from, target);
         true
     }
 
-    fn save_order(&mut self, mut ids: Vec<String>) {
+    fn place(&mut self, from: usize, target: usize) {
         let key = self.active.storage_key();
-        let absent: Vec<String> = self
-            .order
-            .ids(&key)
+        let stored = self.order.ids(&key).to_vec();
+        let pinned = |id: &String| stored.contains(id);
+        let mut ids = self.visible_ids();
+        let id = ids.remove(from);
+        let joins_pins = target == 0
+            || ids.get(target - 1).is_some_and(pinned)
+            || ids.get(target).is_some_and(pinned);
+        let was_pinned = pinned(&id);
+        ids.insert(target, id.clone());
+        let mut pins: Vec<String> = ids
+            .into_iter()
+            .filter(|row| pinned(row) || (joins_pins && *row == id))
+            .collect();
+        if !joins_pins {
+            pins.retain(|row| *row != id);
+        }
+        let absent: Vec<String> = stored
             .iter()
-            .filter(|id| !ids.contains(id))
+            .filter(|row| !pins.contains(row) && **row != id)
             .cloned()
             .collect();
-        ids.extend(absent);
-        if let Err(err) = self.order.set(&key, ids) {
+        pins.extend(absent);
+        if let Err(err) = self.order.set(&key, pins) {
             self.notice = Some(format!("could not save order: {err}"));
         }
+        self.notice = match (was_pinned, joins_pins) {
+            (false, true) => Some("pinned".to_owned()),
+            (true, false) => Some("unpinned".to_owned()),
+            (false, false) => Some("move to the top to pin".to_owned()),
+            (true, true) => self.notice.take(),
+        };
         self.refresh_rows();
     }
 

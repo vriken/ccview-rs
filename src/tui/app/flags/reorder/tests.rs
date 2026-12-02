@@ -49,7 +49,7 @@ fn row_y(app: &App, index: u16) -> u16 {
 }
 
 #[test]
-fn dragging_a_row_to_a_new_place_changes_the_order_and_survives_a_restart() {
+fn dragging_a_row_to_the_top_pins_only_that_row_and_dragging_it_back_unpins_it() {
     let file = order_file("drag");
     let mut app = app_in("drag", &file);
     drawn(&mut app, 120, 30);
@@ -60,6 +60,7 @@ fn dragging_a_row_to_a_new_place_changes_the_order_and_survives_a_restart() {
     mouse(&mut app, MouseEventKind::Up(MouseButton::Left), to);
     assert_eq!(ids(&app), ["b", "d", "c", "a"]);
     assert_eq!(app.selected_entry().unwrap().session_id, "b");
+    assert_eq!(app.order.ids("all"), ["b"]);
 
     let restarted = app_in("drag-2", &file);
     assert_eq!(ids(&restarted), ["b", "d", "c", "a"]);
@@ -69,23 +70,25 @@ fn dragging_a_row_to_a_new_place_changes_the_order_and_survives_a_restart() {
     mouse(&mut app, MouseEventKind::Drag(MouseButton::Left), to);
     mouse(&mut app, MouseEventKind::Up(MouseButton::Left), to);
     assert_eq!(ids(&app), ["d", "c", "b", "a"]);
+    assert!(app.order.ids("all").is_empty());
 }
 
 #[test]
-fn unlisted_sessions_sit_above_the_manual_block_and_a_vanished_id_is_kept_but_ignored() {
+fn pinned_sessions_sit_above_the_recency_rows_and_moving_one_more_up_saves_only_it() {
     let file = order_file("rest");
     std::fs::write(&file, r#"{"all":["c","gone","a"]}"#).unwrap();
     let mut app = app_in("rest", &file);
-    assert_eq!(ids(&app), ["d", "b", "c", "a"]);
+    assert_eq!(ids(&app), ["c", "a", "d", "b"]);
 
-    app.select_path(Some(PathBuf::from("/p/a.jsonl")));
+    app.select_path(Some(PathBuf::from("/p/d.jsonl")));
     app.handle_event(Event::Key(crossterm::event::KeyEvent::new(
         crossterm::event::KeyCode::Up,
         KeyModifiers::ALT,
     )));
-    assert_eq!(ids(&app), ["d", "b", "a", "c"]);
+    assert_eq!(ids(&app), ["c", "d", "a", "b"]);
     let saved = std::fs::read_to_string(&file).unwrap();
     assert!(saved.contains("gone"), "{saved}");
+    assert!(!saved.contains("\"b\""), "{saved}");
 }
 
 #[test]
