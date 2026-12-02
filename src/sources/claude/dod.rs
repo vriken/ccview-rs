@@ -19,6 +19,12 @@ const BULLETS: [char; 2] = ['-', '*'];
 const HEADING_PREFIX: &str = "## ";
 const AMENDMENT_HEADING: &str = "amendment";
 const HISTORY_HEADINGS: [&str; 2] = ["core", "log"];
+const LOG_ENTRY_PREFIX: &str = "- ";
+const LOG_STAMP: &str = "0000-00-00 00:00 ";
+const CHECK_KINDS: [&str; 2] = ["gate:", "judge:"];
+const STATUS_KEY: &str = "status:";
+const CLOSED_STATUSES: [&str; 2] = ["closing", "done"];
+const PASSED_CHECKS: [&str; 3] = ["gate: pass", "judge: pass", "judge: skipped"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct DodCounts {
@@ -27,6 +33,7 @@ pub(crate) struct DodCounts {
     pub(crate) file_open: usize,
     pub(crate) waits: usize,
     pub(crate) last_wait: Option<String>,
+    pub(crate) closed: bool,
     pub(crate) modified: Option<SystemTime>,
 }
 
@@ -106,7 +113,17 @@ pub(crate) fn parse(text: &str, owners: &HandoffOwners) -> DodCounts {
     let mut file_open = 0;
     let mut waits = 0;
     let mut last_wait = None;
+    let mut status = None;
+    let mut last_check = None;
     for line in text.lines() {
+        if status.is_none()
+            && let Some(value) = line.strip_prefix(STATUS_KEY)
+        {
+            status = Some(value.trim());
+        }
+        if let Some(check) = check_entry(line) {
+            last_check = Some(check);
+        }
         if let Some(heading) = line.strip_prefix(HEADING_PREFIX) {
             sections.push(Section {
                 name: Some(heading_name(heading)),
@@ -141,8 +158,40 @@ pub(crate) fn parse(text: &str, owners: &HandoffOwners) -> DodCounts {
         file_open,
         waits,
         last_wait,
+        closed: closed(status, last_check),
         modified: None,
     }
+}
+
+/// The session closed through the Stop hook: the file says `closing` (or `done`) and the
+/// newest check the hook logged let it through on a pass. The hook appends its entries at
+/// the end of the file, so the newest is the last one anywhere, whatever heading it is under.
+fn closed(status: Option<&str>, last_check: Option<&str>) -> bool {
+    let closing = status.is_some_and(|status| {
+        let word: String = status
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        CLOSED_STATUSES.contains(&word.as_str())
+    });
+    closing
+        && last_check.is_some_and(|check| PASSED_CHECKS.iter().any(|pass| check.starts_with(pass)))
+}
+
+/// The text after the timestamp of a gate or judge line the Stop hook logged
+/// (`- 2026-12-02 11:16 judge: pass (...)`), or `None` for any other line.
+fn check_entry(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix(LOG_ENTRY_PREFIX)?;
+    let stamp = rest.get(..LOG_STAMP.len())?;
+    let shaped = stamp.chars().zip(LOG_STAMP.chars()).all(|(got, want)| {
+        if want == '0' {
+            got.is_ascii_digit()
+        } else {
+            got == want
+        }
+    });
+    let check = &rest[LOG_STAMP.len()..];
+    (shaped && CHECK_KINDS.iter().any(|kind| check.starts_with(kind))).then_some(check)
 }
 
 fn heading_name(heading: &str) -> &str {
@@ -512,6 +561,69 @@ mod tests {
         let label = parse(&long, &HandoffOwners::default()).last_wait.unwrap();
         assert_eq!(label.chars().count(), WAIT_LABEL_MAX);
         assert!(label.ends_with(ELLIPSIS));
+    }
+
+    #[test]
+    fn a_file_is_closed_only_at_closing_or_done_with_a_passing_check_as_the_newest_log_entry() {
+        let closed = |status: &str, log: &[&str]| {
+            let text = format!(
+                "# t\nstatus: {status}\n## Session\n- [>] x — owner: Alex — action: y\n## Log\n{}",
+                log.iter()
+                    .map(|entry| format!("- 2026-12-02 10:00 {entry}\n"))
+                    .collect::<String>()
+            );
+            parse(&text, &HandoffOwners::default()).closed
+        };
+        assert!(closed(
+            "closing",
+            &["gate: pass", "judge: pass (turns 2, $0.10, 3s)"]
+        ));
+        assert!(closed(
+            "closing",
+            &["gate: pass", "judge: skipped, let through after a block"]
+        ));
+        assert!(closed("done", &["gate: pass"]));
+        assert!(!closed("open", &["gate: pass", "judge: pass"]));
+        assert!(!closed("closing", &[]));
+        assert!(!closed(
+            "closing",
+            &["gate: pass", "judge: block: no evidence"]
+        ));
+        assert!(!closed("closing", &["gate: pass", "judge: error: timeout"]));
+        assert!(!closed(
+            "closing",
+            &["gate: still failing, let through after a block: x"]
+        ));
+        assert!(!closed(
+            "closing",
+            &["judge: pass", "gate: block: open items"]
+        ));
+        assert!(!parse("status: closing\n- gate: pass\n", &HandoffOwners::default()).closed);
+        assert!(!closed(
+            "closing",
+            &[
+                "gate: pass",
+                "judge: block (turns 2): reply claims \"gate: pass\""
+            ]
+        ));
+        assert!(closed("closing.", &["gate: pass"]));
+        assert!(!closed("closingish", &["gate: pass"]));
+
+        let amended_after_log = "\
+status: closing
+## Log
+- 2026-12-02 10:00 gate: block: open items
+## Amendment (accepted: \"x\")
+- [>] y — owner: Alex — action: z
+- 2026-12-02 11:00 gate: pass
+- 2026-12-02 11:00 judge: pass (turns 2, $0.1, 3s)
+";
+        assert!(parse(amended_after_log, &HandoffOwners::default()).closed);
+        let blocked_after_amendment = amended_after_log.replace(
+            "11:00 judge: pass (turns 2, $0.1, 3s)",
+            "11:00 judge: block: no evidence",
+        );
+        assert!(!parse(&blocked_after_amendment, &HandoffOwners::default()).closed);
     }
 
     #[test]

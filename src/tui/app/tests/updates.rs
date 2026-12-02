@@ -100,6 +100,7 @@ fn an_idle_session_shows_the_highest_precedence_state_its_definition_of_done_sup
         file_open,
         waits,
         last_wait: (waits > 0).then(|| label.to_owned()),
+        closed: false,
         modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1)),
     };
     type Case<'a> = (&'a str, bool, Option<DodCounts>, &'a str, &'a [&'a str]);
@@ -117,6 +118,16 @@ fn an_idle_session_shows_the_highest_precedence_state_its_definition_of_done_sup
             Some(counts(2, 1, 4, 1, "vendor")),
             "2 for you",
             &["waiting on", "stalled", "done"],
+        ),
+        (
+            "g-closed-foryou",
+            false,
+            Some(DodCounts {
+                closed: true,
+                ..counts(1, 0, 1, 0, "")
+            }),
+            "done · 1 for you",
+            &["waiting on", "stalled"],
         ),
         (
             "f-stalled",
@@ -209,6 +220,7 @@ fn an_idle_session_shows_the_highest_precedence_state_its_definition_of_done_sup
         order,
         [
             "f-stalled",
+            "g-closed-foryou",
             "g-foryou",
             "h-asks",
             "d-idle",

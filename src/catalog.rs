@@ -229,16 +229,15 @@ impl Catalog {
                     .chain(&entry.copies)
                     .filter_map(|id| self.dod.get(id))
                     .collect();
-                let owed = counts
+                let owing = counts
                     .iter()
                     .filter(|counts| {
                         counts
                             .modified
                             .is_some_and(|edited| edited > entry.last_prompted)
                     })
-                    .map(|counts| counts.owed)
-                    .max()
-                    .unwrap_or(0);
+                    .max_by_key(|counts| counts.owed);
+                let owed = owing.map_or(0, |counts| counts.owed);
                 let waiting = counts.iter().max_by_key(|counts| counts.waits);
                 let summary = (!counts.is_empty()).then(|| DodSummary {
                     open: counts.iter().map(|counts| counts.open).max().unwrap_or(0),
@@ -249,6 +248,7 @@ impl Catalog {
                         .unwrap_or(0),
                     waits: waiting.map_or(0, |counts| counts.waits),
                     wait_label: waiting.and_then(|counts| counts.last_wait.clone()),
+                    closed: owing.is_some_and(|counts| counts.owed > 0 && counts.closed),
                 });
                 (owed, summary)
             })

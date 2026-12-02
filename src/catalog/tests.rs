@@ -400,6 +400,33 @@ fn handoffs_count_only_while_the_file_is_newer_than_the_last_user_message() {
     assert_eq!(owed(&catalog), 0);
     catalog.set_dod(counts(150));
     assert_eq!(owed(&catalog), 3);
+
+    let closed = |catalog: &Catalog| {
+        catalog.entries()[0]
+            .dod
+            .as_ref()
+            .is_some_and(|dod| dod.closed)
+    };
+    let closing = |edited, owed| {
+        HashMap::from([(
+            "s".to_owned(),
+            DodCounts {
+                owed,
+                closed: true,
+                modified: Some(at(edited)),
+                ..DodCounts::default()
+            },
+        )])
+    };
+    catalog.set_dod(closing(150, 3));
+    assert!(closed(&catalog));
+    catalog.set_dod(closing(50, 3));
+    assert!(
+        !closed(&catalog),
+        "closed counts only with the hand-offs it owes now"
+    );
+    catalog.set_dod(closing(150, 0));
+    assert!(!closed(&catalog), "nothing owed, nothing to label");
     catalog.merge(vec![source_entry(HarnessId::Claude, "s", 200)]);
     assert_eq!(owed(&catalog), 0);
 }
@@ -413,6 +440,7 @@ fn waits_and_open_items_stay_after_the_owner_speaks_and_vanish_with_the_setting(
         file_open: 4,
         waits: 1,
         last_wait: Some("a review".to_owned()),
+        closed: true,
         modified: Some(UNIX_EPOCH + Duration::from_secs(50)),
     };
     let mut catalog = Catalog::default();
@@ -428,6 +456,7 @@ fn waits_and_open_items_stay_after_the_owner_speaks_and_vanish_with_the_setting(
             file_open: 4,
             waits: 1,
             wait_label: Some("a review".to_owned()),
+            closed: false,
         })
     );
     catalog.set_show_dod(false);

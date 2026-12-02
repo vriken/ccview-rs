@@ -293,6 +293,11 @@ pub(crate) fn for_you_label(owed: usize) -> String {
     format!("{owed} for you")
 }
 
+/// An idle session that closed through the Stop hook and handed the owner something.
+pub(crate) fn closed_for_you_label(owed: usize) -> String {
+    format!("{DONE_LABEL} · {}", for_you_label(owed))
+}
+
 pub(crate) fn waiting_label(label: Option<&str>) -> String {
     format!("waiting on {}", label.unwrap_or_default())
         .trim_end()

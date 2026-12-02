@@ -9,7 +9,7 @@ If you use Claude Code, Codex or OpenCode across several projects you end up wit
 ## What it does
 
 - **One list.** Every session, newest first, with tabs for All, Favorites, Active and each project directory. Star (`s`), mark important (`i`), put on hold (`w`), drag rows into your own order. `d` stops a session after a `y/n` confirm.
-- **What idle means.** An idle Claude session shows `asks you` (its last reply ends on a question), `N for you`, `waiting on <label>`, `stalled`, `done` or plain `idle`. The last four come from an optional definition-of-done file, below. Busy sessions that go quiet, quiet sub-agents and two sessions in one git checkout are flagged too. All of these are heuristics and can be wrong.
+- **What idle means.** An idle Claude session shows `asks you` (its last reply ends on a question), `N for you` (`done · N for you` once the session closed through the Stop hook), `waiting on <label>`, `stalled`, `done` or plain `idle`. The last four come from an optional definition-of-done file, below. Busy sessions that go quiet, quiet sub-agents and two sessions in one git checkout are flagged too. All of these are heuristics and can be wrong.
 - **Search.** `/` searches titles and transcript text. Enter opens the best hit with the words highlighted; `n`/`N` step through the matches.
 - **Reading.** `v` switches between chat, tools (Claude Code's own layout) and everything. Transcripts open on the latest messages and page in older ones. Links are clickable.
 - **Running.** `r` resumes, `f` forks, `n` starts in an embedded pane. The real agent runs in it and keeps running if you quit ccview-rs.

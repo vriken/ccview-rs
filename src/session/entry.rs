@@ -18,6 +18,7 @@ pub(crate) struct DodSummary {
     pub(crate) file_open: usize,
     pub(crate) waits: usize,
     pub(crate) wait_label: Option<String>,
+    pub(crate) closed: bool,
 }
 
 #[derive(Debug, Clone)]

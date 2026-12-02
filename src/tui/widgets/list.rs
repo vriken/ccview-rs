@@ -10,8 +10,8 @@ use crate::{
     session::{
         activity::{
             self, ASKS_YOU_LABEL, Activity, ActivityMap, ActivityState, Badge, DONE_LABEL,
-            IdleState, STALLED_LABEL, for_you_label, open_label, quiet_for, quiet_text,
-            waiting_label,
+            IdleState, STALLED_LABEL, closed_for_you_label, for_you_label, open_label, quiet_for,
+            quiet_text, waiting_label,
         },
         entry::SessionEntry,
         live::{LiveSession, Status},
@@ -358,6 +358,12 @@ fn row_detail(
                 match idle {
                     Some(IdleState::AsksYou) => {
                         parts.push(Span::styled(ASKS_YOU_LABEL, theme::asks_you()));
+                    }
+                    Some(IdleState::ForYou) if dod.closed => {
+                        parts.push(Span::styled(
+                            closed_for_you_label(entry.owed),
+                            theme::owed(),
+                        ));
                     }
                     Some(IdleState::ForYou) => {
                         parts.push(Span::styled(for_you_label(entry.owed), theme::owed()));
