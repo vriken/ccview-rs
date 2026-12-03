@@ -33,6 +33,9 @@ pub(crate) struct DodCounts {
     pub(crate) file_open: usize,
     pub(crate) waits: usize,
     pub(crate) last_wait: Option<String>,
+    pub(crate) unchecked: usize,
+    pub(crate) mine: usize,
+    pub(crate) closing: bool,
     pub(crate) closed: bool,
     pub(crate) modified: Option<SystemTime>,
 }
@@ -113,6 +116,8 @@ pub(crate) fn parse(text: &str, owners: &HandoffOwners) -> DodCounts {
     let mut file_open = 0;
     let mut waits = 0;
     let mut last_wait = None;
+    let mut unchecked = 0;
+    let mut mine = 0;
     let mut status = None;
     let mut last_check = None;
     for line in text.lines() {
@@ -139,6 +144,7 @@ pub(crate) fn parse(text: &str, owners: &HandoffOwners) -> DodCounts {
         if item.starts_with(OPEN_MARK) {
             tally.open += 1;
             file_open += 1;
+            unchecked += 1;
         } else if item.starts_with(HANDOFF_MARK) {
             file_open += 1;
             match classify(item, owners) {
@@ -147,7 +153,8 @@ pub(crate) fn parse(text: &str, owners: &HandoffOwners) -> DodCounts {
                     last_wait = Some(label);
                 }
                 Handoff::Owed => tally.owed += 1,
-                Handoff::Mine | Handoff::Unowned => {}
+                Handoff::Mine => mine += 1,
+                Handoff::Unowned => {}
             }
         }
     }
@@ -158,24 +165,29 @@ pub(crate) fn parse(text: &str, owners: &HandoffOwners) -> DodCounts {
         file_open,
         waits,
         last_wait,
-        closed: closed(status, last_check),
+        unchecked,
+        mine,
+        closing: closing(status),
+        closed: closing(status) && passed(last_check),
         modified: None,
     }
 }
 
-/// The session closed through the Stop hook: the file says `closing` (or `done`) and the
-/// newest check the hook logged let it through on a pass. The hook appends its entries at
-/// the end of the file, so the newest is the last one anywhere, whatever heading it is under.
-fn closed(status: Option<&str>, last_check: Option<&str>) -> bool {
-    let closing = status.is_some_and(|status| {
+fn closing(status: Option<&str>) -> bool {
+    status.is_some_and(|status| {
         let word: String = status
             .chars()
             .take_while(|c| c.is_alphanumeric() || *c == '_')
             .collect();
         CLOSED_STATUSES.contains(&word.as_str())
-    });
-    closing
-        && last_check.is_some_and(|check| PASSED_CHECKS.iter().any(|pass| check.starts_with(pass)))
+    })
+}
+
+/// The newest check the Stop hook logged let the session through. The hook appends its
+/// entries at the end of the file, so the newest is the last one anywhere, whatever
+/// heading it is under.
+fn passed(last_check: Option<&str>) -> bool {
+    last_check.is_some_and(|check| PASSED_CHECKS.iter().any(|pass| check.starts_with(pass)))
 }
 
 /// The text after the timestamp of a gate or judge line the Stop hook logged
@@ -624,6 +636,42 @@ status: closing
             "11:00 judge: block: no evidence",
         );
         assert!(!parse(&blocked_after_amendment, &HandoffOwners::default()).closed);
+    }
+
+    #[test]
+    fn a_closing_file_waits_on_others_only_when_every_remaining_item_is_someone_elses_handoff() {
+        let owners = HandoffOwners::from_setting("Åke,Ake");
+        let waits_on_others = |text: &str| {
+            let counts = parse(text, &owners);
+            counts.closing && counts.waits > 0 && counts.unchecked == 0 && counts.mine == 0
+        };
+        let handed_to_platform = "\
+status: closing
+## Session
+- [x] opened the PR
+- [>] Platform approval of #1487 — owner: Platform — action: review — why not mine: ownership check
+## Core
+- [x] outcome verified
+## Log
+- 2026-12-02 10:00 gate: pass
+";
+        assert!(waits_on_others(handed_to_platform));
+        assert!(waits_on_others(
+            &handed_to_platform.replace("- 2026-12-02 10:00 gate: pass\n", "")
+        ));
+        assert!(!waits_on_others(
+            &handed_to_platform.replace("status: closing", "status: open")
+        ));
+        assert!(!waits_on_others(
+            &handed_to_platform.replace("- [x] outcome verified", "- [ ] outcome verified")
+        ));
+        assert!(!waits_on_others(&handed_to_platform.replace(
+            "## Core",
+            "- [>] rerun the sweep — owner: me — action: run it\n## Core"
+        )));
+        assert!(!waits_on_others(
+            &handed_to_platform.replace("owner: Platform", "owner: Ake")
+        ));
     }
 
     #[test]

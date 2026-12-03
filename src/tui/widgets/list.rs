@@ -266,7 +266,7 @@ fn row_title(
         title_width = title_width.saturating_sub(IMPORTANT_MARK.chars().count());
         title_spans.push(Span::styled(IMPORTANT_MARK, theme::important()));
     }
-    let title_style = if hidden || entry.copy_of.is_some() {
+    let title_style = if hidden || entry.copy_of.is_some() || idle == Some(IdleState::Waiting) {
         theme::row_title(selected).add_modifier(Modifier::DIM)
     } else {
         theme::row_title(selected)

@@ -1,7 +1,7 @@
 use crate::tui::style::theme;
 use crate::{
     session::{
-        activity::{self, ActivityMap},
+        activity::{self, ActivityMap, IdleState},
         entry::SessionEntry,
     },
     store::{
@@ -68,14 +68,15 @@ pub(crate) fn build_tabs(
             labels[index] = format!("{DIR_STAR}{}", labels[index]);
         }
     }
-    let active_count = entries
+    let (waiting, working): (Vec<&SessionEntry>, Vec<&SessionEntry>) = entries
         .iter()
         .filter(|entry| visible(entry))
         .filter(|entry| entry_is_active(entry, activity, dismissed))
-        .count();
-    let active_label = match active_count {
-        0 => "Active".to_owned(),
-        count => format!("Active {count}"),
+        .partition(|entry| is_waiting(entry, activity));
+    let active_label = match (working.len(), waiting.len()) {
+        (0, 0) => "Active".to_owned(),
+        (count, 0) => format!("Active {count}"),
+        (count, waits) => format!("Active {count} · {waits} waiting"),
     };
     let mut tabs = vec![
         Tab {
@@ -103,11 +104,17 @@ pub(crate) fn entry_is_active(
     activity: &ActivityMap,
     dismissed: &Dismissed,
 ) -> bool {
+    let session_activity = activity.get(&entry.session_id);
     !dismissed.contains(&entry.session_id)
         && activity::is_session_active(
             entry.live.as_ref().is_some_and(|live| live.pid_alive),
-            activity.get(&entry.session_id),
+            session_activity,
         )
+        && activity::idle_state(entry, session_activity) != Some(IdleState::Done)
+}
+
+fn is_waiting(entry: &SessionEntry, activity: &ActivityMap) -> bool {
+    activity::idle_state(entry, activity.get(&entry.session_id)) == Some(IdleState::Waiting)
 }
 
 const ON_HOLD_RANK: u8 = 6;
@@ -156,6 +163,7 @@ pub(crate) fn session_indices(
         let entry = &entries[index];
         let rank = activity::attention_rank(entry, activity.get(&entry.session_id));
         let needs_you = *key == TabKey::Active && rank == 0;
+        let waits_on_others = *key == TabKey::Active && is_waiting(entry, activity);
         let attention = match key {
             TabKey::Active if on_hold.contains_entry(entry) => ON_HOLD_RANK,
             TabKey::Active => rank,
@@ -163,6 +171,7 @@ pub(crate) fn session_indices(
         };
         (
             !needs_you,
+            waits_on_others,
             !important.contains_entry(entry),
             !favorites.contains_entry(entry),
             !entry_is_active(entry, activity, dismissed),
@@ -618,6 +627,94 @@ mod tests {
                 "held-asks"
             ]
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn active_tab_puts_sessions_only_waiting_on_others_below_work_and_leaves_done_sessions_out() {
+        use crate::session::{
+            activity::{Activity, ActivityState},
+            entry::DodSummary,
+        };
+        let waiting_on_review = DodSummary {
+            waits: 1,
+            wait_label: Some("Platform".to_owned()),
+            file_open: 1,
+            closing: true,
+            ..DodSummary::default()
+        };
+        let mut entries = [
+            entry("waiting", "/w"),
+            entry("done", "/w"),
+            entry("busy", "/w"),
+            entry("wait-with-open-item", "/w"),
+            entry("wait-not-closing", "/w"),
+            entry("idle", "/w"),
+        ];
+        entries[0].dod = Some(waiting_on_review.clone());
+        entries[1].dod = Some(DodSummary {
+            closing: true,
+            ..DodSummary::default()
+        });
+        entries[3].dod = Some(DodSummary {
+            open: 1,
+            unchecked: 1,
+            file_open: 2,
+            ..waiting_on_review.clone()
+        });
+        entries[4].dod = Some(DodSummary {
+            closing: false,
+            ..waiting_on_review
+        });
+        let mut activity = ActivityMap::new();
+        for entry in &entries {
+            let state = if entry.session_id == "busy" {
+                ActivityState::Busy
+            } else {
+                ActivityState::Idle
+            };
+            activity.insert(entry.session_id.clone(), Activity::new(state));
+        }
+        let dir = std::env::temp_dir().join(format!("ccview-waiting-{}", std::process::id()));
+        let mut important = ImportantSessions::load(dir.join("i.json"));
+        important.toggle_entry(&entries[0]).unwrap();
+        let ids: Vec<&str> = session_indices(
+            &TabKey::Active,
+            &entries,
+            &Marks {
+                favorites: &Favorites::load(dir.join("f.json")),
+                important: &important,
+                on_hold: &OnHoldSessions::default(),
+                order: &ManualOrder::default(),
+            },
+            &activity,
+            &Dismissed::default(),
+            &|_| true,
+        )
+        .iter()
+        .map(|&i| entries[i].session_id.as_str())
+        .collect();
+        assert_eq!(
+            ids,
+            [
+                "wait-with-open-item",
+                "busy",
+                "wait-not-closing",
+                "idle",
+                "waiting"
+            ]
+        );
+        let labels: Vec<String> = build_tabs(
+            &entries,
+            &activity,
+            &Dismissed::default(),
+            &FavoriteDirs::default(),
+            &|_| true,
+        )
+        .into_iter()
+        .map(|tab| tab.label)
+        .collect();
+        assert_eq!(labels[2], "Active 4 · 1 waiting");
         let _ = std::fs::remove_dir_all(dir);
     }
 
