@@ -100,6 +100,9 @@ fn an_idle_session_shows_the_highest_precedence_state_its_definition_of_done_sup
         file_open,
         waits,
         last_wait: (waits > 0).then(|| label.to_owned()),
+        unchecked: open,
+        not_waits: 0,
+        closing: true,
         closed: false,
         modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1)),
     };
@@ -161,9 +164,16 @@ fn an_idle_session_shows_the_highest_precedence_state_its_definition_of_done_sup
         (
             "c-waiting",
             false,
-            Some(counts(0, 1, 3, 2, "vendor reply")),
+            Some(counts(0, 0, 3, 2, "vendor reply")),
             "waiting on vendor reply · +1",
             &["stalled", "done"],
+        ),
+        (
+            "f-waits-with-open-work",
+            false,
+            Some(counts(0, 1, 3, 2, "vendor reply")),
+            "stalled · 1 open",
+            &["waiting on", "done"],
         ),
         (
             "b-done",
@@ -220,20 +230,28 @@ fn an_idle_session_shows_the_highest_precedence_state_its_definition_of_done_sup
         order,
         [
             "f-stalled",
+            "f-waits-with-open-work",
             "g-closed-foryou",
             "g-foryou",
             "h-asks",
             "d-idle",
             "d-stale-idle",
             "e-idle-self",
+            "a-held",
             "c-stale-wait",
             "c-waiting",
-            "b-done",
-            "a-held",
         ]
     );
-    let screen = screen_lines(&mut app, 200, 40);
+    let active_screen = screen_lines(&mut app, 200, 40);
+    app.active = TabKey::All;
+    app.rebuild_view();
+    let all_screen = screen_lines(&mut app, 200, 60);
     for (id, _, _, word, absent) in &cases {
+        let screen = if *id == "b-done" {
+            &all_screen
+        } else {
+            &active_screen
+        };
         let title = screen
             .iter()
             .position(|line| line.contains(id) && line.contains('●'))

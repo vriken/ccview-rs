@@ -188,3 +188,39 @@ fn a_rename_in_the_live_registry_replaces_the_scanned_title() {
     assert_eq!(title_of("other"), "my new name");
     assert_ne!(title_of("new"), "generated");
 }
+
+#[test]
+fn a_lineage_waits_on_others_only_when_no_copy_still_has_work() {
+    use crate::sources::claude::dod::DodCounts;
+    let closing_with_a_wait = DodCounts {
+        waits: 1,
+        file_open: 1,
+        last_wait: Some("Platform".to_owned()),
+        closing: true,
+        ..DodCounts::default()
+    };
+    let resumed_with_work = DodCounts {
+        open: 3,
+        unchecked: 3,
+        file_open: 3,
+        ..DodCounts::default()
+    };
+    let waits = |dod: HashMap<String, DodCounts>| {
+        let mut catalog = chain();
+        catalog.set_dod(dod);
+        catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.session_id == "new")
+            .and_then(|entry| entry.dod.clone())
+            .is_some_and(|dod| dod.only_waits_on_others())
+    };
+    assert!(waits(HashMap::from([(
+        "old".to_owned(),
+        closing_with_a_wait.clone()
+    )])));
+    assert!(!waits(HashMap::from([
+        ("old".to_owned(), closing_with_a_wait),
+        ("new".to_owned(), resumed_with_work),
+    ])));
+}

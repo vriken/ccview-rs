@@ -440,6 +440,9 @@ fn waits_and_open_items_stay_after_the_owner_speaks_and_vanish_with_the_setting(
         file_open: 4,
         waits: 1,
         last_wait: Some("a review".to_owned()),
+        unchecked: 2,
+        not_waits: 1,
+        closing: true,
         closed: true,
         modified: Some(UNIX_EPOCH + Duration::from_secs(50)),
     };
@@ -456,6 +459,9 @@ fn waits_and_open_items_stay_after_the_owner_speaks_and_vanish_with_the_setting(
             file_open: 4,
             waits: 1,
             wait_label: Some("a review".to_owned()),
+            unchecked: 2,
+            not_waits: 1,
+            closing: true,
             closed: false,
         })
     );

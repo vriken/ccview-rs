@@ -248,6 +248,9 @@ impl Catalog {
                         .unwrap_or(0),
                     waits: waiting.map_or(0, |counts| counts.waits),
                     wait_label: waiting.and_then(|counts| counts.last_wait.clone()),
+                    unchecked: counts.iter().map(|counts| counts.unchecked).sum(),
+                    not_waits: counts.iter().map(|counts| counts.not_waits).sum(),
+                    closing: counts.iter().all(|counts| counts.closing),
                     closed: owing.is_some_and(|counts| counts.owed > 0 && counts.closed),
                 });
                 (owed, summary)
