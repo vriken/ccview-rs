@@ -34,7 +34,7 @@ pub(crate) struct DodCounts {
     pub(crate) waits: usize,
     pub(crate) last_wait: Option<String>,
     pub(crate) unchecked: usize,
-    pub(crate) mine: usize,
+    pub(crate) not_waits: usize,
     pub(crate) closing: bool,
     pub(crate) closed: bool,
     pub(crate) modified: Option<SystemTime>,
@@ -117,7 +117,7 @@ pub(crate) fn parse(text: &str, owners: &HandoffOwners) -> DodCounts {
     let mut waits = 0;
     let mut last_wait = None;
     let mut unchecked = 0;
-    let mut mine = 0;
+    let mut not_waits = 0;
     let mut status = None;
     let mut last_check = None;
     for line in text.lines() {
@@ -152,9 +152,11 @@ pub(crate) fn parse(text: &str, owners: &HandoffOwners) -> DodCounts {
                     waits += 1;
                     last_wait = Some(label);
                 }
-                Handoff::Owed => tally.owed += 1,
-                Handoff::Mine => mine += 1,
-                Handoff::Unowned => {}
+                Handoff::Owed => {
+                    tally.owed += 1;
+                    not_waits += 1;
+                }
+                Handoff::Mine | Handoff::Unowned => not_waits += 1,
             }
         }
     }
@@ -166,7 +168,7 @@ pub(crate) fn parse(text: &str, owners: &HandoffOwners) -> DodCounts {
         waits,
         last_wait,
         unchecked,
-        mine,
+        not_waits,
         closing: closing(status),
         closed: closing(status) && passed(last_check),
         modified: None,
@@ -643,7 +645,7 @@ status: closing
         let owners = HandoffOwners::from_setting("Åke,Ake");
         let waits_on_others = |text: &str| {
             let counts = parse(text, &owners);
-            counts.closing && counts.waits > 0 && counts.unchecked == 0 && counts.mine == 0
+            counts.closing && counts.waits > 0 && counts.unchecked == 0 && counts.not_waits == 0
         };
         let handed_to_platform = "\
 status: closing
@@ -669,9 +671,17 @@ status: closing
             "## Core",
             "- [>] rerun the sweep — owner: me — action: run it\n## Core"
         )));
-        assert!(!waits_on_others(
-            &handed_to_platform.replace("owner: Platform", "owner: Ake")
-        ));
+        for left_over in [
+            "- [>] merge it — owner: Åke — action: press merge",
+            "- [>] rerun after the merge — action: run it",
+        ] {
+            assert!(!waits_on_others(
+                &handed_to_platform.replace("## Core", &format!("{left_over}\n## Core"))
+            ));
+            assert!(!waits_on_others(
+                &handed_to_platform.replace("## Log", &format!("{left_over}\n## Log"))
+            ));
+        }
     }
 
     #[test]

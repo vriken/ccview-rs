@@ -101,7 +101,7 @@ fn an_idle_session_shows_the_highest_precedence_state_its_definition_of_done_sup
         waits,
         last_wait: (waits > 0).then(|| label.to_owned()),
         unchecked: open,
-        mine: 0,
+        not_waits: 0,
         closing: true,
         closed: false,
         modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1)),

@@ -19,14 +19,14 @@ pub(crate) struct DodSummary {
     pub(crate) waits: usize,
     pub(crate) wait_label: Option<String>,
     pub(crate) unchecked: usize,
-    pub(crate) mine: usize,
+    pub(crate) not_waits: usize,
     pub(crate) closing: bool,
     pub(crate) closed: bool,
 }
 
 impl DodSummary {
     pub(crate) fn only_waits_on_others(&self) -> bool {
-        self.closing && self.waits > 0 && self.unchecked == 0 && self.mine == 0
+        self.closing && self.waits > 0 && self.unchecked == 0 && self.not_waits == 0
     }
 }
 

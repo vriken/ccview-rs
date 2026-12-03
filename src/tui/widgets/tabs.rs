@@ -110,7 +110,12 @@ pub(crate) fn entry_is_active(
             entry.live.as_ref().is_some_and(|live| live.pid_alive),
             session_activity,
         )
-        && activity::idle_state(entry, session_activity) != Some(IdleState::Done)
+        && !closed_and_done(entry, session_activity)
+}
+
+fn closed_and_done(entry: &SessionEntry, activity: Option<&activity::Activity>) -> bool {
+    activity::idle_state(entry, activity) == Some(IdleState::Done)
+        && entry.dod.as_ref().is_some_and(|dod| dod.closing)
 }
 
 fn is_waiting(entry: &SessionEntry, activity: &ActivityMap) -> bool {
@@ -650,7 +655,9 @@ mod tests {
             entry("wait-with-open-item", "/w"),
             entry("wait-not-closing", "/w"),
             entry("idle", "/w"),
+            entry("done-not-closing", "/w"),
         ];
+        entries[6].dod = Some(DodSummary::default());
         entries[0].dod = Some(waiting_on_review.clone());
         entries[1].dod = Some(DodSummary {
             closing: true,
@@ -701,6 +708,7 @@ mod tests {
                 "busy",
                 "wait-not-closing",
                 "idle",
+                "done-not-closing",
                 "waiting"
             ]
         );
@@ -714,7 +722,7 @@ mod tests {
         .into_iter()
         .map(|tab| tab.label)
         .collect();
-        assert_eq!(labels[2], "Active 4 · 1 waiting");
+        assert_eq!(labels[2], "Active 5 · 1 waiting");
         let _ = std::fs::remove_dir_all(dir);
     }
 
